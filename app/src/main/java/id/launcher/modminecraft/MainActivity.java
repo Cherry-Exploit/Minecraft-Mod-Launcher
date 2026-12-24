@@ -1,0 +1,253 @@
+package id.launcher.modminecraft;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private static final int PICK_MOD_REQUEST = 41;
+    private static final String STATE_MOD_URI = "selected_mod_uri";
+    private static final String STATE_MOD_NAME = "selected_mod_name";
+    private static final String MINECRAFT_PACKAGE = "com.mojang.minecraftpe";
+
+    private Uri selectedModUri;
+    private String selectedModName;
+    private TextView selectedFileText;
+    private Button launchButton;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            String savedUri = savedInstanceState.getString(STATE_MOD_URI);
+            selectedModUri = savedUri == null ? null : Uri.parse(savedUri);
+            selectedModName = savedInstanceState.getString(STATE_MOD_NAME);
+        }
+        setContentView(createScreen());
+        updateSelection();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (selectedModUri != null) {
+            outState.putString(STATE_MOD_URI, selectedModUri.toString());
+            outState.putString(STATE_MOD_NAME, selectedModName);
+        }
+    }
+
+    private View createScreen() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(12, 20, 17));
+
+        ScrollView scrollView = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24), dp(30), dp(24), dp(20));
+        scrollView.addView(content);
+        root.addView(scrollView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        TextView eyebrow = text("BEDROCK • MOD IMPORTER", 12, 0xFF8FBE83, true);
+        content.addView(eyebrow);
+
+        TextView title = text("Mod Minecraft", 30, Color.WHITE, true);
+        LinearLayout.LayoutParams titleParams = margin(0, 8, 0, 8);
+        content.addView(title, titleParams);
+
+        TextView subtitle = text(
+                "Pilih file mod, lalu teruskan langsung ke Minecraft.",
+                15, 0xFFB7C4BD, false);
+        content.addView(subtitle);
+
+        LinearLayout fileCard = card();
+        LinearLayout.LayoutParams cardParams = margin(0, 28, 0, 0);
+        content.addView(fileCard, cardParams);
+        fileCard.addView(text("FILE MOD", 12, 0xFF8FBE83, true));
+
+        selectedFileText = text("Belum ada file dipilih", 16, Color.WHITE, true);
+        selectedFileText.setMaxLines(2);
+        fileCard.addView(selectedFileText, margin(0, 10, 0, 0));
+
+        Button chooseButton = new Button(this);
+        chooseButton.setText("Pilih file mod");
+        chooseButton.setAllCaps(false);
+        chooseButton.setTextColor(Color.WHITE);
+        chooseButton.setBackground(tintedBackground(0xFF315E3A, 10));
+        fileCard.addView(chooseButton, margin(0, 18, 0, 0));
+        chooseButton.setOnClickListener(view -> openFilePicker());
+
+        LinearLayout settingsCard = card();
+        content.addView(settingsCard, margin(0, 16, 0, 0));
+        settingsCard.addView(text("PENGATURAN", 12, 0xFF8FBE83, true));
+        settingsCard.addView(text(
+                "Pengaturan tambahan akan ditambahkan nanti.",
+                15, 0xFFB7C4BD, false), margin(0, 10, 0, 0));
+
+        TextView privacyNote = text(
+                "File Minecraft tidak disalin, diubah, atau dihapus. "
+                        + "Aplikasi hanya meneruskan file yang kamu pilih.",
+                13, 0xFF91A097, false);
+        content.addView(privacyNote, margin(0, 20, 0, 0));
+
+        launchButton = new Button(this);
+        launchButton.setText("Luncurkan ke Minecraft");
+        launchButton.setAllCaps(false);
+        launchButton.setTextSize(16);
+        launchButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        launchButton.setTextColor(0xFF102015);
+        launchButton.setBackground(tintedBackground(0xFF8FBE83, 12));
+        launchButton.setEnabled(false);
+        launchButton.setOnClickListener(view -> launchMinecraft());
+
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setPadding(dp(24), dp(12), dp(24), dp(18));
+        bottomBar.setBackgroundColor(0xFF101A15);
+        bottomBar.addView(launchButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+        root.addView(bottomBar);
+        return root;
+    }
+
+    private void openFilePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/octet-stream",
+                "application/zip",
+                "application/x-mcpack",
+                "application/x-mcaddon"
+        });
+        startActivityForResult(intent, PICK_MOD_REQUEST);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_MOD_REQUEST || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+
+        Uri uri = data.getData();
+        String displayName = getDisplayName(uri);
+        if (!isSupportedMod(displayName)) {
+            Toast.makeText(this, "Pilih file .mcpack atau .mcaddon.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        selectedModUri = uri;
+        selectedModName = displayName;
+        updateSelection();
+    }
+
+    private String getDisplayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameColumn >= 0) {
+                    return cursor.getString(nameColumn);
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isSupportedMod(String name) {
+        if (name == null) {
+            return false;
+        }
+        String normalized = name.toLowerCase(Locale.ROOT);
+        return normalized.endsWith(".mcpack") || normalized.endsWith(".mcaddon");
+    }
+
+    private void updateSelection() {
+        if (selectedFileText == null || launchButton == null) {
+            return;
+        }
+        boolean hasSelection = selectedModUri != null && selectedModName != null;
+        selectedFileText.setText(hasSelection ? selectedModName : "Belum ada file dipilih");
+        launchButton.setEnabled(hasSelection);
+        launchButton.setAlpha(hasSelection ? 1f : 0.48f);
+    }
+
+    private void launchMinecraft() {
+        if (selectedModUri == null) {
+            return;
+        }
+
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setPackage(MINECRAFT_PACKAGE);
+        intent.setDataAndType(selectedModUri, "application/octet-stream");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.setClipData(ClipData.newRawUri(selectedModName, selectedModUri));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException exception) {
+            Toast.makeText(this,
+                    "Minecraft Bedrock tidak ditemukan di perangkat ini.",
+                    Toast.LENGTH_LONG).show();
+        } catch (SecurityException exception) {
+            Toast.makeText(this,
+                    "Minecraft tidak dapat membaca file yang dipilih. Coba pilih file lagi.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(18), dp(18), dp(18));
+        card.setBackground(tintedBackground(0xFF1B2921, 14));
+        return card;
+    }
+
+    private TextView text(String value, int sizeSp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        return view;
+    }
+
+    private GradientDrawable tintedBackground(int color, int radiusDp) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radiusDp));
+        return background;
+    }
+
+    private LinearLayout.LayoutParams margin(int left, int top, int right, int bottom) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(dp(left), dp(top), dp(right), dp(bottom));
+        return params;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

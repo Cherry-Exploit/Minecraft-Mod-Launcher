@@ -26,6 +26,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int PICK_MOD_REQUEST = 41;
+    private static final int PICK_SHADER_REQUEST = 42;
     private static final String STATE_MOD_URI = "selected_mod_uri";
     private static final String STATE_MOD_NAME = "selected_mod_name";
     private static final String STATE_TARGET = "selected_target";
@@ -40,6 +41,10 @@ public class MainActivity extends Activity {
     private TextView selectedFileText;
     private TextView detectedFormatText;
     private Button launchButton;
+    private Uri selectedShaderUri;
+    private String selectedShaderName;
+    private TextView selectedShaderText;
+    private Button importShaderButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +54,9 @@ public class MainActivity extends Activity {
             selectedModUri = savedUri == null ? null : Uri.parse(savedUri);
             selectedModName = savedInstanceState.getString(STATE_MOD_NAME);
             selectedTarget = savedInstanceState.getInt(STATE_TARGET, TARGET_BEDROCK);
+            String savedShaderUri = savedInstanceState.getString("selected_shader_uri");
+            selectedShaderUri = savedShaderUri == null ? null : Uri.parse(savedShaderUri);
+            selectedShaderName = savedInstanceState.getString("selected_shader_name");
         }
         setContentView(createScreen());
         updateSelection();
@@ -62,6 +70,10 @@ public class MainActivity extends Activity {
             outState.putString(STATE_MOD_NAME, selectedModName);
         }
         outState.putInt(STATE_TARGET, selectedTarget);
+        if (selectedShaderUri != null) {
+            outState.putString("selected_shader_uri", selectedShaderUri.toString());
+            outState.putString("selected_shader_name", selectedShaderName);
+        }
     }
 
     private View createScreen() {
@@ -125,6 +137,54 @@ public class MainActivity extends Activity {
                         + "otomatis dikonversi menjadi mod Bedrock.",
                 13, 0xFFB7C4BD, false), margin(0, 8, 0, 0));
 
+        LinearLayout shaderCard = card();
+        content.addView(shaderCard, margin(0, 16, 0, 0));
+        shaderCard.addView(text("SHADER & EFEK VISUAL", 12, 0xFF8FBE83, true));
+        shaderCard.addView(text(
+                "Vibrant Visuals dan Ray Tracing (RTX) adalah fitur berbeda. "
+                        + "Ketersediaannya tergantung versi Minecraft, perangkat, dan platform.",
+                13, 0xFFB7C4BD, false), margin(0, 8, 0, 0));
+
+        Button shaderGuideButton = new Button(this);
+        shaderGuideButton.setText("Panduan aktifkan semua shader");
+        shaderGuideButton.setAllCaps(false);
+        shaderGuideButton.setTextColor(Color.WHITE);
+        shaderGuideButton.setBackground(tintedBackground(0xFF315E3A, 10));
+        shaderCard.addView(shaderGuideButton, margin(0, 12, 0, 0));
+        shaderGuideButton.setOnClickListener(view -> showShaderGuide());
+
+        selectedShaderText = text(
+                selectedShaderName == null
+                        ? "Belum ada shader pack (.mcpack) dipilih"
+                        : selectedShaderName,
+                14, Color.WHITE, true);
+        selectedShaderText.setMaxLines(2);
+        shaderCard.addView(selectedShaderText, margin(0, 12, 0, 0));
+
+        Button chooseShaderButton = new Button(this);
+        chooseShaderButton.setText("Pilih shader pack .mcpack");
+        chooseShaderButton.setAllCaps(false);
+        chooseShaderButton.setTextColor(Color.WHITE);
+        chooseShaderButton.setBackground(tintedBackground(0xFF315E3A, 10));
+        shaderCard.addView(chooseShaderButton, margin(0, 8, 0, 0));
+        chooseShaderButton.setOnClickListener(view -> openShaderPicker());
+
+        importShaderButton = new Button(this);
+        importShaderButton.setText("Impor shader pack ke Minecraft");
+        importShaderButton.setAllCaps(false);
+        importShaderButton.setTextColor(0xFF102015);
+        importShaderButton.setBackground(tintedBackground(0xFF8FBE83, 10));
+        importShaderButton.setEnabled(selectedShaderUri != null);
+        importShaderButton.setAlpha(selectedShaderUri == null ? 0.48f : 1f);
+        shaderCard.addView(importShaderButton, margin(0, 8, 0, 0));
+        importShaderButton.setOnClickListener(view -> importShaderPack());
+
+        shaderCard.addView(text(
+                "Aplikasi tidak melakukan root atau inject dan tidak bisa membuka fitur "
+                        + "yang tidak didukung perangkat. Pack yang dipilih hanya diteruskan "
+                        + "ke Minecraft; aktifkan sendiri di pengaturan resource pack.",
+                12, 0xFF91A097, false), margin(0, 10, 0, 0));
+
         TextView privacyNote = text(
                 "File Minecraft tidak disalin, diubah, atau dihapus. "
                         + "Aplikasi hanya meneruskan file yang kamu pilih.",
@@ -168,8 +228,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+
+        if (requestCode == PICK_SHADER_REQUEST) {
+            handleShaderSelection(data);
+            return;
+        }
+
         if (requestCode != PICK_MOD_REQUEST || resultCode != RESULT_OK
-                || data == null || data.getData() == null) {
+                || data.getData() == null) {
             return;
         }
 
@@ -185,6 +254,75 @@ public class MainActivity extends Activity {
         selectedModUri = uri;
         selectedModName = displayName;
         updateSelection();
+    }
+
+    private void openShaderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/octet-stream",
+                "application/x-mcpack"
+        });
+        startActivityForResult(intent, PICK_SHADER_REQUEST);
+    }
+
+    private void handleShaderSelection(Intent data) {
+        Uri uri = data.getData();
+        String displayName = getDisplayName(uri);
+        if (!".mcpack".equals(getFileExtension(displayName == null ? "" : displayName))) {
+            Toast.makeText(this, "Pilih shader/resource pack Bedrock berformat .mcpack.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        selectedShaderUri = uri;
+        selectedShaderName = displayName;
+        selectedShaderText.setText(displayName);
+        importShaderButton.setEnabled(true);
+        importShaderButton.setAlpha(1f);
+    }
+
+    private void importShaderPack() {
+        if (selectedShaderUri == null || selectedShaderName == null) {
+            return;
+        }
+        if (selectedTarget == TARGET_JAVA) {
+            showUnsupported("Shader pack .mcpack hanya bisa dicoba di Minecraft Bedrock/MCPE, "
+                    + "bukan Minecraft Java.");
+            return;
+        }
+        openContentInMinecraft(selectedShaderUri, selectedShaderName);
+    }
+
+    private void showShaderGuide() {
+        new AlertDialog.Builder(this)
+                .setTitle("Vibrant Visuals & Ray Tracing")
+                .setMessage("Nama yang kamu cari adalah Vibrant Visuals dan Ray Tracing (RTX). "
+                        + "Aplikasi tidak bisa mengaktifkan atau membuka keduanya dengan root/"
+                        + "inject. Cek Vibrant Visuals di pengaturan Video Minecraft jika "
+                        + "versi dan perangkatmu mendukungnya. Ray Tracing/RTX memerlukan "
+                        + "dukungan platform dan perangkat yang kompatibel; opsi ini tidak "
+                        + "tersedia di banyak perangkat Android. Shader pack .mcpack bisa "
+                        + "diimpor di sini, lalu diaktifkan manual melalui pengaturan "
+                        + "Resource Packs Minecraft.")
+                .setPositiveButton("Buka Minecraft", (dialog, which) -> openMinecraft())
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
+
+    private void openMinecraft() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(MINECRAFT_PACKAGE);
+        if (intent == null) {
+            Toast.makeText(this, "Minecraft Bedrock tidak ditemukan di perangkat ini.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException exception) {
+            Toast.makeText(this, "Minecraft tidak dapat dibuka.",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private String getDisplayName(Uri uri) {
@@ -253,11 +391,15 @@ public class MainActivity extends Activity {
             return;
         }
 
+        openContentInMinecraft(selectedModUri, selectedModName);
+    }
+
+    private void openContentInMinecraft(Uri uri, String name) {
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setPackage(MINECRAFT_PACKAGE);
-        intent.setDataAndType(selectedModUri, "application/octet-stream");
+        intent.setDataAndType(uri, "application/octet-stream");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.setClipData(ClipData.newRawUri(selectedModName, selectedModUri));
+        intent.setClipData(ClipData.newRawUri(name, uri));
         try {
             startActivity(intent);
         } catch (ActivityNotFoundException exception) {

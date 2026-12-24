@@ -1,9 +1,11 @@
 package id.launcher.modminecraft;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,10 +13,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,11 +28,17 @@ public class MainActivity extends Activity {
     private static final int PICK_MOD_REQUEST = 41;
     private static final String STATE_MOD_URI = "selected_mod_uri";
     private static final String STATE_MOD_NAME = "selected_mod_name";
+    private static final String STATE_TARGET = "selected_target";
     private static final String MINECRAFT_PACKAGE = "com.mojang.minecraftpe";
+    private static final int TARGET_BEDROCK = 1001;
+    private static final int TARGET_MCPE = 1002;
+    private static final int TARGET_JAVA = 1003;
 
     private Uri selectedModUri;
     private String selectedModName;
+    private int selectedTarget = TARGET_BEDROCK;
     private TextView selectedFileText;
+    private TextView detectedFormatText;
     private Button launchButton;
 
     @Override
@@ -39,6 +48,7 @@ public class MainActivity extends Activity {
             String savedUri = savedInstanceState.getString(STATE_MOD_URI);
             selectedModUri = savedUri == null ? null : Uri.parse(savedUri);
             selectedModName = savedInstanceState.getString(STATE_MOD_NAME);
+            selectedTarget = savedInstanceState.getInt(STATE_TARGET, TARGET_BEDROCK);
         }
         setContentView(createScreen());
         updateSelection();
@@ -51,6 +61,7 @@ public class MainActivity extends Activity {
             outState.putString(STATE_MOD_URI, selectedModUri.toString());
             outState.putString(STATE_MOD_NAME, selectedModName);
         }
+        outState.putInt(STATE_TARGET, selectedTarget);
     }
 
     private View createScreen() {
@@ -74,7 +85,7 @@ public class MainActivity extends Activity {
         content.addView(title, titleParams);
 
         TextView subtitle = text(
-                "Pilih file mod, lalu teruskan langsung ke Minecraft.",
+                "Pilih file, tentukan tujuan, lalu luncurkan format yang didukung.",
                 15, 0xFFB7C4BD, false);
         content.addView(subtitle);
 
@@ -87,6 +98,9 @@ public class MainActivity extends Activity {
         selectedFileText.setMaxLines(2);
         fileCard.addView(selectedFileText, margin(0, 10, 0, 0));
 
+        detectedFormatText = text("", 13, 0xFFB7C4BD, false);
+        fileCard.addView(detectedFormatText, margin(0, 6, 0, 0));
+
         Button chooseButton = new Button(this);
         chooseButton.setText("Pilih file mod");
         chooseButton.setAllCaps(false);
@@ -97,10 +111,19 @@ public class MainActivity extends Activity {
 
         LinearLayout settingsCard = card();
         content.addView(settingsCard, margin(0, 16, 0, 0));
-        settingsCard.addView(text("PENGATURAN", 12, 0xFF8FBE83, true));
+        settingsCard.addView(text("PILIH TUJUAN MINECRAFT", 12, 0xFF8FBE83, true));
+        RadioGroup targetGroup = new RadioGroup(this);
+        targetGroup.setOrientation(RadioGroup.HORIZONTAL);
+        addTargetOption(targetGroup, "Bedrock", TARGET_BEDROCK);
+        addTargetOption(targetGroup, "MCPE", TARGET_MCPE);
+        addTargetOption(targetGroup, "Java", TARGET_JAVA);
+        targetGroup.check(selectedTarget);
+        targetGroup.setOnCheckedChangeListener((group, checkedId) -> selectedTarget = checkedId);
+        settingsCard.addView(targetGroup, margin(-8, 8, -8, 0));
         settingsCard.addView(text(
-                "Pengaturan tambahan akan ditambahkan nanti.",
-                15, 0xFFB7C4BD, false), margin(0, 10, 0, 0));
+                "Bedrock dan MCPE memakai impor yang sama. Mod Java tidak bisa "
+                        + "otomatis dikonversi menjadi mod Bedrock.",
+                13, 0xFFB7C4BD, false), margin(0, 8, 0, 0));
 
         TextView privacyNote = text(
                 "File Minecraft tidak disalin, diubah, atau dihapus. "
@@ -134,8 +157,10 @@ public class MainActivity extends Activity {
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/octet-stream",
                 "application/zip",
+                "application/java-archive",
                 "application/x-mcpack",
-                "application/x-mcaddon"
+                "application/x-mcaddon",
+                "application/x-mcworld"
         });
         startActivityForResult(intent, PICK_MOD_REQUEST);
     }
@@ -151,7 +176,9 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         String displayName = getDisplayName(uri);
         if (!isSupportedMod(displayName)) {
-            Toast.makeText(this, "Pilih file .mcpack atau .mcaddon.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this,
+                    "Pilih file .mcpack, .mcaddon, .mcworld, .jar, atau .zip.",
+                    Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -177,8 +204,18 @@ public class MainActivity extends Activity {
         if (name == null) {
             return false;
         }
+        String extension = getFileExtension(name);
+        return ".mcpack".equals(extension)
+                || ".mcaddon".equals(extension)
+                || ".mcworld".equals(extension)
+                || ".jar".equals(extension)
+                || ".zip".equals(extension);
+    }
+
+    private String getFileExtension(String name) {
         String normalized = name.toLowerCase(Locale.ROOT);
-        return normalized.endsWith(".mcpack") || normalized.endsWith(".mcaddon");
+        int dot = normalized.lastIndexOf('.');
+        return dot < 0 ? "" : normalized.substring(dot);
     }
 
     private void updateSelection() {
@@ -187,12 +224,32 @@ public class MainActivity extends Activity {
         }
         boolean hasSelection = selectedModUri != null && selectedModName != null;
         selectedFileText.setText(hasSelection ? selectedModName : "Belum ada file dipilih");
+        detectedFormatText.setText(hasSelection
+                ? "Format terdeteksi: " + getFileExtension(selectedModName)
+                : "Format yang diterima: .mcpack, .mcaddon, .mcworld, .jar, .zip");
         launchButton.setEnabled(hasSelection);
         launchButton.setAlpha(hasSelection ? 1f : 0.48f);
     }
 
     private void launchMinecraft() {
         if (selectedModUri == null) {
+            return;
+        }
+
+        String extension = getFileExtension(selectedModName);
+        if (selectedTarget == TARGET_JAVA) {
+            showUnsupported("Tujuan Minecraft Java belum didukung. Aplikasi ini belum "
+                    + "terhubung ke launcher Java dan tidak dapat memasang mod Java.");
+            return;
+        }
+        if (".jar".equals(extension)) {
+            showUnsupported("File .jar adalah mod Java dan tidak bisa diimpor ke "
+                    + "Minecraft Bedrock/MCPE atau dikonversi otomatis.");
+            return;
+        }
+        if (".zip".equals(extension)) {
+            showUnsupported("File .zip belum didukung untuk impor langsung. "
+                    + "Pilih file .mcpack, .mcaddon, atau .mcworld.");
             return;
         }
 
@@ -212,6 +269,25 @@ public class MainActivity extends Activity {
                     "Minecraft tidak dapat membaca file yang dipilih. Coba pilih file lagi.",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showUnsupported(String message) {
+        new AlertDialog.Builder(this)
+                .setTitle("Format belum didukung")
+                .setMessage(message)
+                .setPositiveButton("Mengerti", null)
+                .show();
+    }
+
+    private void addTargetOption(RadioGroup group, String label, int targetId) {
+        RadioButton option = new RadioButton(this);
+        option.setId(targetId);
+        option.setText(label);
+        option.setTextColor(Color.WHITE);
+        option.setTextSize(13);
+        option.setButtonTintList(ColorStateList.valueOf(0xFF8FBE83));
+        group.addView(option, new RadioGroup.LayoutParams(0,
+                RadioGroup.LayoutParams.WRAP_CONTENT, 1));
     }
 
     private LinearLayout card() {

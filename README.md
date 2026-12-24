@@ -1,12 +1,17 @@
 # Minecraft-Mod-Launcher
 
-A small Android app for selecting a Minecraft Bedrock `.mcpack` or `.mcaddon`
-file and opening it with Minecraft.
+A small Android app for selecting a `.mcpack`, `.mcaddon`, `.mcworld`, `.jar`,
+or `.zip` file and choosing a Minecraft destination.
 
 The app uses Android's system document picker and passes the selected URI to
-Minecraft with read permission. It does not request broad storage access and
-does not copy, edit, or delete Minecraft files. Minecraft Bedrock must be
-installed on the device.
+Minecraft Bedrock/MCPE with read permission when the selected format is
+supported. It does not request broad storage access and does not copy, edit,
+or delete Minecraft files.
+
+Bedrock/MCPE import supports `.mcpack`, `.mcaddon`, and `.mcworld`. `.jar` and
+`.zip` files are recognized by the picker but are not installed. Minecraft
+Java launcher integration and Java-to-Bedrock mod conversion are not
+implemented; changing a file extension cannot convert a Java mod.
 
 ## Build
 
